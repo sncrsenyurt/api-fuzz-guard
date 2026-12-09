@@ -1,0 +1,221 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { planOperation } from "../src/fuzzPlan.js";
+import { main } from "../src/main.js";
+import type { Operation } from "../src/operations.js";
+
+const shopYaml = fileURLToPath(new URL("./specs/shop.yaml", import.meta.url));
+const shopJson = fileURLToPath(new URL("./specs/shop.json", import.meta.url));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("dry run", () => {
+  it("prints operations and the inputs it would fuzz", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { code, stdout } = await capture(() =>
+      main([
+        shopYaml,
+        "--base-url",
+        "http://127.0.0.1:4010",
+        "--timeout",
+        "2500",
+        "--max-cases-per-op",
+        "12",
+        "--seed",
+        "3",
+        "--header",
+        "X-Debug: on",
+        "--dry-run",
+      ]),
+    );
+
+    expect(code).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stdout).toBe(
+      [
+        `spec: ${shopYaml}`,
+        "base url: http://127.0.0.1:4010",
+        "timeout: 2500",
+        "max cases per op: 12",
+        "seed: 3",
+        "header X-Debug: on",
+        "",
+        "GET /items/{itemId}  getItem",
+        "  path itemId: empty string, very long text, wrong type, missing required",
+        "  query limit: negative number, overflow number, wrong type",
+        "  query sort: empty string, very long text, wrong type, invalid enum",
+        "  header X-Request-Id: empty string, very long text, wrong type, missing required, bad format",
+        "",
+        "POST /items/{itemId}  addNote",
+        "  path itemId: empty string, very long text, wrong type, missing required",
+        "  query limit: empty string, very long text, wrong type",
+        "  body: wrong type, missing required, extra property",
+        "  body.text: empty string, very long text, wrong type, missing required",
+        "  body.tag: wrong type, extra property",
+        "  body.tag.label: empty string, very long text, wrong type, bad format",
+        "  body.score: negative number, overflow number, wrong type",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("prints a json spec, including an operation with nothing to fuzz", async () => {
+    const { code, stdout } = await capture(() =>
+      main([shopJson, "--base-url", "http://localhost:3000", "--dry-run"]),
+    );
+    expect(code).toBe(0);
+    expect(stdout).toContain("GET /health  health\n  nothing to fuzz");
+    expect(stdout).toContain(
+      "body.sku: empty string, very long text, wrong type, missing required",
+    );
+    expect(stdout).toContain("body.qty: negative number, overflow number, wrong type");
+    expect(stdout).toContain("timeout: 10000");
+    expect(stdout).toContain("max cases per op: 40");
+    expect(stdout).not.toContain("seed:");
+  });
+
+  it("writes the plan to --out and leaves stdout alone", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "api-fuzz-out-"));
+    try {
+      const out = path.join(dir, "plan.txt");
+      const { code, stdout } = await capture(() =>
+        main([shopJson, "--base-url", "http://localhost:3000", "--out", out, "--dry-run"]),
+      );
+      expect(code).toBe(0);
+      expect(stdout).toBe("");
+      const text = await readFile(out, "utf8");
+      expect(text).toContain("POST /orders  createOrder");
+      expect(text).toContain("extra property");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("exits 1 when not a dry run, without sending", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { code, stderr, stdout } = await capture(() =>
+      main([shopJson, "--base-url", "http://localhost:3000"]),
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain("pass --dry-run");
+    expect(stdout).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("exits 1 for a bad flag or a spec it cannot read", async () => {
+    const badFlag = await capture(() => main(["--base-url", "http://localhost"]));
+    expect(badFlag.code).toBe(1);
+    expect(badFlag.stderr).toContain("spec path is required");
+
+    const missing = await capture(() =>
+      main(["test/specs/no-such.yaml", "--base-url", "http://localhost", "--dry-run"]),
+    );
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain("spec not found:");
+  });
+
+  it("prints help and exits 0", async () => {
+    const { code, stdout } = await capture(() => main(["--help"]));
+    expect(code).toBe(0);
+    expect(stdout).toContain("api-fuzz-guard <spec> --base-url <url>");
+    expect(stdout).toContain("--dry-run");
+  });
+
+  it("plans mixed schemas, arrays, and required fields", () => {
+    const operation: Operation = {
+      method: "post",
+      path: "/mix",
+      parameters: [
+        {
+          name: "q",
+          in: "query",
+          schema: { type: ["string", "integer"], enum: ["a", 1] },
+        },
+        {
+          name: "tags",
+          in: "query",
+          schema: { type: "array", items: { type: "string" } },
+        },
+        {
+          name: "force",
+          in: "header",
+          schema: { type: "boolean" },
+        },
+        { name: "id", in: "path" },
+      ],
+      body: {
+        required: false,
+        contentType: "application/json",
+        schema: {
+          oneOf: [
+            { type: "string", format: "date-time" },
+            {
+              type: "object",
+              required: ["name"],
+              properties: { name: { type: "string", format: "uuid" } },
+            },
+          ],
+        },
+      },
+    };
+
+    const planned = Object.fromEntries(
+      planOperation(operation).map((item) => [item.target, item.inputs]),
+    );
+
+    expect(planned["query q"]).toEqual([
+      "empty string",
+      "very long text",
+      "negative number",
+      "overflow number",
+      "wrong type",
+      "invalid enum",
+    ]);
+    expect(planned["query tags"]).toEqual(["wrong type"]);
+    expect(planned["query tags[]"]).toEqual(["empty string", "very long text", "wrong type"]);
+    expect(planned["header force"]).toEqual(["wrong type"]);
+    expect(planned["path id"]).toEqual(["wrong type", "missing required"]);
+    expect(planned.body).toEqual([
+      "empty string",
+      "very long text",
+      "wrong type",
+      "extra property",
+      "bad format",
+    ]);
+    expect(planned["body.name"]).toEqual([
+      "empty string",
+      "very long text",
+      "wrong type",
+      "missing required",
+      "bad format",
+    ]);
+  });
+});
+
+async function capture(run: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const outSpy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    stdout.push(String(chunk));
+    return true;
+  });
+  const errSpy = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    stderr.push(String(chunk));
+    return true;
+  });
+  try {
+    const code = await run();
+    return { code, stdout: stdout.join(""), stderr: stderr.join("") };
+  } finally {
+    outSpy.mockRestore();
+    errSpy.mockRestore();
+  }
+}
