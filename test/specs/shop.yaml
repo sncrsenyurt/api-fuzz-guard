@@ -1,0 +1,87 @@
+openapi: "3.0.3"
+info:
+  title: Shop
+  version: "1.0.0"
+paths:
+  /items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+        description: from the call site
+      - name: limit
+        in: query
+        schema:
+          type: string
+    get:
+      operationId: getItem
+      summary: fetch one item
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              - name
+              - price
+        - name: X-Request-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: one item
+    post:
+      operationId: addNote
+      requestBody:
+        $ref: "#/components/requestBodies/NoteBody"
+      responses:
+        "201":
+          description: stored
+components:
+  parameters:
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+  requestBodies:
+    NoteBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Note"
+  schemas:
+    Note:
+      allOf:
+        - $ref: "#/components/schemas/NoteBase"
+        - type: object
+          properties:
+            score:
+              type: integer
+    NoteBase:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+        tag:
+          $ref: "#/components/schemas/Tag"
+    Tag:
+      type: object
+      properties:
+        label:
+          type: string
+          format: email
+    Node:
+      type: object
+      properties:
+        child:
+          $ref: "#/components/schemas/Node"
