@@ -1,0 +1,31 @@
+{
+  "name": "api-fuzz-guard",
+  "version": "0.1.0",
+  "description": "Fuzz an HTTP API from an OpenAPI spec and flag 500s and accepted garbage",
+  "type": "module",
+  "license": "MIT",
+  "author": "İrfan Sencer Senyurt",
+  "bin": {
+    "api-fuzz-guard": "./dist/main.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sncrsenyurt/api-fuzz-guard.git"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
