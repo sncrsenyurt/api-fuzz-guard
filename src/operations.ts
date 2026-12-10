@@ -22,6 +22,12 @@ export interface Schema {
   oneOf?: Schema[];
   anyOf?: Schema[];
   nullable?: boolean;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: boolean | number;
+  exclusiveMaximum?: boolean | number;
+  minLength?: number;
+  maxLength?: number;
   $ref?: string;
 }
 
