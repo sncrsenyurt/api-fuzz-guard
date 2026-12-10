@@ -8,9 +8,9 @@ Cases I want: empty strings, very long text, negative and overflow numbers, wron
 
 ## status
 
-Flags, loading, and a dry run work. A spec can be a file or an http(s) url, yaml or json. Local `$ref`s (the ones that start with `#`) are resolved, including a cycle, which I leave in place instead of looping. A dry run lists each operation and the inputs I would fuzz. It does not send anything.
+Flags, loading, and a dry run work. A spec can be a file or an http(s) url, yaml or json. Local `$ref`s (the ones that start with `#`) are resolved, including a cycle, which I leave in place instead of looping.
 
-`--seed` and `--max-cases-per-op` are accepted and printed. They matter once I build concrete values and call the server. Without `--dry-run` the process exits 1, because sending is not wired up yet.
+A dry run prints the cases for each operation, things like `query limit: -1 (negative number)` and `body.name: omitted (missing required)`. Same `--seed` prints the same cases. I use seed 0 when `--seed` is left off. `--max-cases-per-op` keeps that many and drops the rest. Nothing is sent. Without `--dry-run` the process exits 1.
 
 ## usage
 

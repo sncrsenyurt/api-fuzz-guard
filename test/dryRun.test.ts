@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildCases, formatCase } from "../src/buildCases.js";
 import { planOperation } from "../src/fuzzPlan.js";
+import { loadSpec } from "../src/loadSpec.js";
 import { main } from "../src/main.js";
-import type { Operation } from "../src/operations.js";
+import { listOperations, type Operation } from "../src/operations.js";
 
 const shopYaml = fileURLToPath(new URL("./specs/shop.yaml", import.meta.url));
 const shopJson = fileURLToPath(new URL("./specs/shop.json", import.meta.url));
@@ -16,68 +18,70 @@ afterEach(() => {
 });
 
 describe("dry run", () => {
-  it("prints operations and the inputs it would fuzz", async () => {
+  it("prints generated cases for the same seed", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const { code, stdout } = await capture(() =>
-      main([
-        shopYaml,
-        "--base-url",
-        "http://127.0.0.1:4010",
-        "--timeout",
-        "2500",
-        "--max-cases-per-op",
-        "12",
-        "--seed",
-        "3",
-        "--header",
-        "X-Debug: on",
-        "--dry-run",
-      ]),
-    );
+    const args = [
+      shopYaml,
+      "--base-url",
+      "http://127.0.0.1:4010",
+      "--timeout",
+      "2500",
+      "--max-cases-per-op",
+      "12",
+      "--seed",
+      "3",
+      "--header",
+      "X-Debug: on",
+      "--dry-run",
+    ];
+    const first = await capture(() => main(args));
+    const second = await capture(() => main(args));
 
-    expect(code).toBe(0);
+    expect(first.code).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(stdout).toBe(
-      [
-        `spec: ${shopYaml}`,
-        "base url: http://127.0.0.1:4010",
-        "timeout: 2500",
-        "max cases per op: 12",
-        "seed: 3",
-        "header X-Debug: on",
-        "",
-        "GET /items/{itemId}  getItem",
-        "  path itemId: empty string, very long text, wrong type, missing required",
-        "  query limit: negative number, overflow number, wrong type",
-        "  query sort: empty string, very long text, wrong type, invalid enum",
-        "  header X-Request-Id: empty string, very long text, wrong type, missing required, bad format",
-        "",
-        "POST /items/{itemId}  addNote",
-        "  path itemId: empty string, very long text, wrong type, missing required",
-        "  query limit: empty string, very long text, wrong type",
-        "  body: wrong type, missing required, extra property",
-        "  body.text: empty string, very long text, wrong type, missing required",
-        "  body.tag: wrong type, extra property",
-        "  body.tag.label: empty string, very long text, wrong type, bad format",
-        "  body.score: negative number, overflow number, wrong type",
-        "",
-      ].join("\n"),
+    expect(second.stdout).toBe(first.stdout);
+    expect(first.stdout).toContain(`spec: ${shopYaml}`);
+    expect(first.stdout).toContain("base url: http://127.0.0.1:4010");
+    expect(first.stdout).toContain("timeout: 2500");
+    expect(first.stdout).toContain("max cases per op: 12");
+    expect(first.stdout).toContain("seed: 3");
+    expect(first.stdout).toContain("header X-Debug: on");
+
+    const operations = listOperations(await loadSpec(shopYaml));
+    for (const operation of operations) {
+      const id = operation.operationId ? `  ${operation.operationId}` : "";
+      expect(first.stdout).toContain(`${operation.method.toUpperCase()} ${operation.path}${id}`);
+      const built = buildCases(operation, { seed: 3, maxCases: 12 });
+      expect(built.cases.length).toBeLessThan(built.total);
+      expect(first.stdout).toContain(`  ${built.cases.length} of ${built.total} cases`);
+      for (const item of built.cases) {
+        expect(first.stdout).toContain(`  ${formatCase(item)}`);
+      }
+    }
+
+    const other = await capture(() =>
+      main(args.map((arg) => (arg === "3" ? "8" : arg))),
     );
+    expect(other.code).toBe(0);
+    expect(other.stdout).not.toBe(first.stdout);
   });
 
   it("prints a json spec, including an operation with nothing to fuzz", async () => {
-    const { code, stdout } = await capture(() =>
-      main([shopJson, "--base-url", "http://localhost:3000", "--dry-run"]),
-    );
+    const args = [shopJson, "--base-url", "http://localhost:3000", "--dry-run"];
+    const { code, stdout } = await capture(() => main(args));
+    const again = await capture(() => main(args));
     expect(code).toBe(0);
+    expect(again.stdout).toBe(stdout);
     expect(stdout).toContain("GET /health  health\n  nothing to fuzz");
-    expect(stdout).toContain(
-      "body.sku: empty string, very long text, wrong type, missing required",
-    );
-    expect(stdout).toContain("body.qty: negative number, overflow number, wrong type");
+    expect(stdout).toContain('body.sku: "" (empty string)');
+    expect(stdout).toContain("body.sku: omitted (missing required)");
+    expect(stdout).toContain("(negative number)");
+    expect(stdout).toContain("(overflow number)");
+    expect(stdout).toContain("(extra property)");
     expect(stdout).toContain("timeout: 10000");
     expect(stdout).toContain("max cases per op: 40");
+    expect(stdout).not.toContain(" of ");
     expect(stdout).not.toContain("seed:");
   });
 

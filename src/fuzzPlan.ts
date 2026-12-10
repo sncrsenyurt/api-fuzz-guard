@@ -1,4 +1,4 @@
-import { collectSlots } from "./buildCases.js";
+import { buildCases, collectSlots, formatCase } from "./buildCases.js";
 import type { Operation } from "./operations.js";
 
 export interface PlannedInput {
@@ -47,13 +47,19 @@ export function formatDryRun(operations: Operation[], info: DryRunInfo): string 
     if (index > 0) lines.push("");
     const id = operation.operationId ? `  ${operation.operationId}` : "";
     lines.push(`${operation.method.toUpperCase()} ${operation.path}${id}`);
-    const planned = planOperation(operation);
-    if (planned.length === 0) {
+    const built = buildCases(operation, {
+      seed: info.seed ?? 0,
+      maxCases: info.maxCasesPerOp,
+    });
+    if (built.total === 0) {
       lines.push("  nothing to fuzz");
       return;
     }
-    for (const item of planned) {
-      lines.push(`  ${item.target}: ${item.inputs.join(", ")}`);
+    if (built.cases.length < built.total) {
+      lines.push(`  ${built.cases.length} of ${built.total} cases`);
+    }
+    for (const item of built.cases) {
+      lines.push(`  ${formatCase(item)}`);
     }
   });
 
