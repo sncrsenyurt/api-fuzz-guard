@@ -1,0 +1,50 @@
+openapi: "3.0.3"
+info:
+  title: Notes
+  version: "1"
+paths:
+  /notes/{noteId}:
+    parameters:
+      - name: noteId
+        in: path
+        required: true
+        example: hello
+        schema:
+          type: string
+          default: fallback
+    get:
+      operationId: getNote
+      parameters:
+        - name: verbose
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: ok
+    post:
+      operationId: addNote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+              properties:
+                title:
+                  type: string
+                  example: hello
+                score:
+                  type: integer
+                  minimum: 0
+                  maximum: 5
+                  default: 3
+            example:
+              title: hello
+              score: 3
+      responses:
+        "201":
+          description: stored

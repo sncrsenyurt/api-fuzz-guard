@@ -1,0 +1,201 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildCases, formatCase } from "../src/buildCases.js";
+import { loadSpec } from "../src/loadSpec.js";
+import { main } from "../src/main.js";
+import { listOperations } from "../src/operations.js";
+
+const notes = fileURLToPath(new URL("./specs/notes.yaml", import.meta.url));
+
+describe("live run", () => {
+  let url = "";
+  let hits = 0;
+  let close: () => Promise<void> = async () => {};
+
+  beforeAll(async () => {
+    const started = await startServer();
+    url = started.url;
+    close = started.close;
+    hits = 0;
+    started.onHit(() => {
+      hits += 1;
+    });
+  });
+
+  afterAll(async () => {
+    await close();
+  });
+
+  it("does not call the server on a dry run", async () => {
+    hits = 0;
+    const { code } = await capture(() => main([notes, "--base-url", url, "--dry-run"]));
+    expect(code).toBe(0);
+    expect(hits).toBe(0);
+  });
+
+  it("sends every case and keeps baseline fields", async () => {
+    hits = 0;
+    const { code, stdout, stderr } = await capture(() =>
+      main([notes, "--base-url", url, "--header", "X-Test: ping", "--seed", "1", "--timeout", "5000"]),
+    );
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+
+    const operations = listOperations(await loadSpec(notes));
+    let expected = 0;
+    for (const operation of operations) {
+      const built = buildCases(operation, { seed: 1, maxCases: 40 });
+      expected += built.cases.length;
+      for (const fuzz of built.cases) {
+        const line = stdout.split("\n").find((item) => item.includes(formatCase(fuzz)));
+        expect(line, formatCase(fuzz)).toBeTruthy();
+        expect(line).toMatch(/  [1-5]\d{2}  \d+ms  /);
+      }
+    }
+    expect(hits).toBe(expected);
+
+    const negative = lineWith(stdout, "body.score:", "(negative number)");
+    expect(negative).toContain(" 500 ");
+    expect(negative).toContain("hello");
+    expect(negative).toContain("-1");
+    expect(negative).toContain("ping");
+
+    const emptyTitle = lineWith(stdout, 'body.title: ""', "(empty string)");
+    expect(emptyTitle).toContain(" 400 ");
+    expect(emptyTitle).toContain('"score":3');
+
+    const missingTitle = lineWith(stdout, "body.title: omitted", "(missing required)");
+    expect(missingTitle).toContain("missing title");
+    expect(missingTitle).toContain('"score":3');
+
+    const fetched = lineWith(stdout, "path noteId:", "(empty string)");
+    expect(fetched).toContain("verbose=true");
+    expect(fetched).toContain("test=ping");
+  });
+
+  it("writes the report to --out", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "api-fuzz-report-"));
+    try {
+      const out = path.join(dir, "report.txt");
+      const { code, stdout } = await capture(() =>
+        main([notes, "--base-url", url, "--max-cases-per-op", "1", "--out", out, "--timeout", "5000"]),
+      );
+      expect(code).toBe(0);
+      expect(stdout).toBe("");
+      const text = await readFile(out, "utf8");
+      expect(text).toContain("1 of ");
+      expect(text).toMatch(/  \d+  \d+ms  /);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+function lineWith(stdout: string, left: string, right: string): string {
+  const line = stdout.split("\n").find((item) => item.includes(left) && item.includes(right));
+  expect(line).toBeTruthy();
+  return line ?? "";
+}
+
+function startServer(): Promise<{
+  url: string;
+  close: () => Promise<void>;
+  onHit: (fn: () => void) => void;
+}> {
+  let onHit = () => {};
+  const server = createServer((req, res) => {
+    onHit();
+    void handle(req, res);
+  });
+  return new Promise((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = address && typeof address === "object" ? address.port : 0;
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        onHit(fn) {
+          onHit = fn;
+        },
+        close: () =>
+          new Promise((done, fail) => {
+            server.close((err) => (err ? fail(err) : done()));
+          }),
+      });
+    });
+    server.on("error", reject);
+  });
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const raw = await readRaw(req);
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const test = String(req.headers["x-test"] ?? "");
+  if (req.method === "GET") {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(`note ${url.pathname} verbose=${url.searchParams.get("verbose") ?? ""} test=${test}`);
+    return;
+  }
+
+  let parsed: { title?: unknown; score?: unknown } | null = null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as { title?: unknown; score?: unknown };
+  } catch {
+    parsed = null;
+  }
+  if (!parsed) {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "not object", test }));
+    return;
+  }
+  if (typeof parsed.score === "number" && parsed.score < 0) {
+    res.writeHead(500, { "content-type": "application/json" });
+    res.end(JSON.stringify({ title: parsed.title, score: parsed.score, test, error: "bad score" }));
+    return;
+  }
+  if (parsed.title === "") {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ title: "", score: parsed.score, test, error: "empty title" }));
+    return;
+  }
+  if (!("title" in parsed)) {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "missing title", score: parsed.score ?? null, test }));
+    return;
+  }
+  res.writeHead(201, { "content-type": "application/json" });
+  res.end(JSON.stringify({ title: parsed.title, score: parsed.score, test, ok: true }));
+}
+
+function readRaw(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function capture(run: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const outSpy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    stdout.push(String(chunk));
+    return true;
+  });
+  const errSpy = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    stderr.push(String(chunk));
+    return true;
+  });
+  try {
+    const code = await run();
+    return { code, stdout: stdout.join(""), stderr: stderr.join("") };
+  } finally {
+    outSpy.mockRestore();
+    errSpy.mockRestore();
+  }
+}

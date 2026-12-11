@@ -102,15 +102,25 @@ describe("dry run", () => {
     }
   });
 
-  it("exits 1 when not a dry run, without sending", async () => {
+  it("records a result when the server is not there", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const { code, stderr, stdout } = await capture(() =>
-      main([shopJson, "--base-url", "http://localhost:3000"]),
+      main([
+        shopJson,
+        "--base-url",
+        "http://127.0.0.1:9",
+        "--timeout",
+        "500",
+        "--max-cases-per-op",
+        "2",
+      ]),
     );
-    expect(code).toBe(1);
-    expect(stderr).toContain("pass --dry-run");
-    expect(stdout).toBe("");
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    expect(stdout).toContain("POST /orders  createOrder");
+    expect(stdout).toMatch(/  0  \d+ms  /);
+    expect(stdout).not.toContain("pass --dry-run");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

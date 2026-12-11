@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { request as playwrightRequest } from "playwright";
 import { parseCommand } from "./commandLine.js";
 import { formatDryRun } from "./fuzzPlan.js";
 import { loadSpec } from "./loadSpec.js";
 import { listOperations } from "./operations.js";
+import { runCases } from "./runCases.js";
 
 const usage = `api-fuzz-guard <spec> --base-url <url> [options]
 
@@ -13,8 +15,8 @@ const usage = `api-fuzz-guard <spec> --base-url <url> [options]
   --timeout <ms>           request timeout, default 10000
   --max-cases-per-op <n>   cap per operation, default 40
   --seed <n>               seed for case generation
-  --out <file>             write the dry run to a file
-  --dry-run                print the operations and inputs, send nothing
+  --out <file>             write the report to a file
+  --dry-run                print the cases, send nothing
   -h, --help               show this help
 `;
 
@@ -35,18 +37,28 @@ export async function main(argv: string[]): Promise<number> {
   try {
     const doc = await loadSpec(command.spec);
     const operations = listOperations(doc);
-    if (!command.dryRun) {
-      process.stderr.write("sending is not implemented yet; pass --dry-run\n");
-      return 1;
-    }
-    const text = formatDryRun(operations, {
+    const info = {
       spec: command.spec,
       baseUrl: command.baseUrl,
       timeoutMs: command.timeoutMs,
       maxCasesPerOp: command.maxCasesPerOp,
       headers: command.headers,
       ...(command.seed !== undefined ? { seed: command.seed } : {}),
-    });
+    };
+    let text: string;
+    if (command.dryRun) {
+      text = formatDryRun(operations, info);
+    } else {
+      const context = await playwrightRequest.newContext({
+        baseURL: command.baseUrl,
+        timeout: command.timeoutMs,
+      });
+      try {
+        text = await runCases(context, operations, info);
+      } finally {
+        await context.dispose();
+      }
+    }
     if (command.outPath) await writeFile(command.outPath, text);
     else process.stdout.write(text);
     return 0;
