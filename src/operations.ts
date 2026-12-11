@@ -28,6 +28,9 @@ export interface Schema {
   exclusiveMaximum?: boolean | number;
   minLength?: number;
   maxLength?: number;
+  example?: unknown;
+  examples?: unknown;
+  default?: unknown;
   $ref?: string;
 }
 
@@ -36,12 +39,14 @@ export interface Parameter {
   in: ParamLocation;
   required?: boolean;
   schema?: Schema;
+  example?: unknown;
 }
 
 export interface RequestBody {
   required: boolean;
   contentType: string;
   schema?: Schema;
+  example?: unknown;
 }
 
 export interface Operation {
@@ -111,6 +116,8 @@ function readParameters(value: unknown): Parameter[] {
     const param: Parameter = { name: item.name, in: item.in };
     if (item.required === true) param.required = true;
     if (isRecord(item.schema)) param.schema = item.schema as Schema;
+    const example = item.example !== undefined ? item.example : firstExampleValue(item.examples);
+    if (example !== undefined) param.example = example;
     params.push(param);
   }
   return params;
@@ -132,8 +139,20 @@ function readBody(value: unknown): RequestBody | undefined {
     required: value.required === true,
     contentType: preferred[0],
   };
-  if (isRecord(media) && isRecord(media.schema)) body.schema = media.schema as Schema;
+  if (isRecord(media)) {
+    if (isRecord(media.schema)) body.schema = media.schema as Schema;
+    const example = media.example !== undefined ? media.example : firstExampleValue(media.examples);
+    if (example !== undefined) body.example = example;
+  }
   return body;
+}
+
+function firstExampleValue(value: unknown): unknown {
+  if (!isRecord(value)) return undefined;
+  for (const entry of Object.values(value)) {
+    if (isRecord(entry) && "value" in entry) return entry.value;
+  }
+  return undefined;
 }
 
 function isLocation(value: string): value is ParamLocation {
