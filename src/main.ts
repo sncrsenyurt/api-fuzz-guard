@@ -51,6 +51,7 @@ export async function main(argv: string[]): Promise<number> {
       ...(command.seed !== undefined ? { seed: command.seed } : {}),
     };
     let text: string;
+    let findings = 0;
     if (command.dryRun) {
       text = formatDryRun(operations, info);
     } else {
@@ -59,14 +60,16 @@ export async function main(argv: string[]): Promise<number> {
         timeout: command.timeoutMs,
       });
       try {
-        text = await runCases(context, operations, info);
+        const report = await runCases(context, operations, info);
+        text = report.text;
+        findings = report.findings;
       } finally {
         await context.dispose();
       }
     }
     if (command.outPath) await writeFile(command.outPath, text);
     else process.stdout.write(text);
-    return 0;
+    return findings > 0 ? 2 : 0;
   } catch (err) {
     process.stderr.write(`${textOf(err)}\n`);
     return 1;

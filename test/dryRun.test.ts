@@ -119,7 +119,10 @@ describe("dry run", () => {
     expect(code).toBe(0);
     expect(stderr).toBe("");
     expect(stdout).toContain("POST /orders  createOrder");
-    expect(stdout).toMatch(/  0  \d+ms  /);
+    expect(stdout).toMatch(/  0  \d+ms  transport  /);
+    expect(stdout).toContain("crash: 0");
+    expect(stdout).toContain("accepted-invalid: 0");
+    expect(stdout).toMatch(/transport: [1-9]/);
     expect(stdout).not.toContain("pass --dry-run");
     expect(fetchMock).not.toHaveBeenCalled();
   });

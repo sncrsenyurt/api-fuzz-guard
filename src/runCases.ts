@@ -1,5 +1,6 @@
 import type { APIRequestContext } from "playwright";
 import { buildCases, formatCase, type FuzzCase } from "./buildCases.js";
+import { classifyStatus, type Outcome } from "./classify.js";
 import type { Header } from "./commandLine.js";
 import type { Operation } from "./operations.js";
 import { prepareRequest } from "./prepareRequest.js";
@@ -24,17 +25,29 @@ export interface CaseResult {
 
 const EXCERPT = 100;
 
+export interface RunReport {
+  text: string;
+  findings: number;
+}
+
 export async function runCases(
   context: APIRequestContext,
   operations: Operation[],
   info: RunInfo,
-): Promise<string> {
+): Promise<RunReport> {
   const lines = heading(info);
   lines.push("");
+  const counts: Record<Outcome, number> = {
+    crash: 0,
+    "accepted-invalid": 0,
+    rejected: 0,
+    transport: 0,
+    other: 0,
+  };
 
   if (operations.length === 0) {
     lines.push("no operations");
-    return `${lines.join("\n")}\n`;
+    return { text: `${lines.join("\n")}\n`, findings: 0 };
   }
 
   for (let index = 0; index < operations.length; index++) {
@@ -57,16 +70,28 @@ export async function runCases(
     }
     for (const fuzz of built.cases) {
       const result = await sendCase(context, operation, fuzz, info);
+      counts[classifyStatus(result.status)] += 1;
       lines.push(`  ${formatResult(result)}`);
     }
   }
 
-  return `${lines.join("\n")}\n`;
+  lines.push("");
+  lines.push(`crash: ${counts.crash}`);
+  lines.push(`accepted-invalid: ${counts["accepted-invalid"]}`);
+  lines.push(`rejected: ${counts.rejected}`);
+  lines.push(`transport: ${counts.transport}`);
+  if (counts.other > 0) lines.push(`other: ${counts.other}`);
+
+  return {
+    text: `${lines.join("\n")}\n`,
+    findings: counts.crash + counts["accepted-invalid"],
+  };
 }
 
 export function formatResult(result: CaseResult): string {
+  const outcome = classifyStatus(result.status);
   const tail = result.excerpt ? `  ${result.excerpt}` : "";
-  return `${formatCase(result.fuzz)}  ${result.status}  ${result.ms}ms${tail}`;
+  return `${formatCase(result.fuzz)}  ${result.status}  ${result.ms}ms  ${outcome}${tail}`;
 }
 
 async function sendCase(

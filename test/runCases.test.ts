@@ -47,7 +47,7 @@ describe("live run", () => {
     const { code, stdout, stderr } = await capture(() =>
       main([notes, "--base-url", url, "--header", "X-Test: ping", "--seed", "1", "--timeout", "5000"]),
     );
-    expect(code).toBe(0);
+    expect(code).toBe(2);
     expect(stderr).toBe("");
 
     const operations = listOperations(await loadSpec(notes));
@@ -65,12 +65,14 @@ describe("live run", () => {
 
     const negative = lineWith(stdout, "body.score:", "(negative number)");
     expect(negative).toContain(" 500 ");
+    expect(negative).toContain(" crash ");
     expect(negative).toContain("hello");
     expect(negative).toContain("-1");
     expect(negative).toContain("ping");
 
     const emptyTitle = lineWith(stdout, 'body.title: ""', "(empty string)");
     expect(emptyTitle).toContain(" 400 ");
+    expect(emptyTitle).toContain(" rejected ");
     expect(emptyTitle).toContain('"score":3');
 
     const missingTitle = lineWith(stdout, "body.title: omitted", "(missing required)");
@@ -80,6 +82,11 @@ describe("live run", () => {
     const fetched = lineWith(stdout, "path noteId:", "(empty string)");
     expect(fetched).toContain("verbose=true");
     expect(fetched).toContain("test=ping");
+    expect(fetched).toContain(" accepted-invalid ");
+
+    expect(stdout).toMatch(/crash: [1-9]/);
+    expect(stdout).toMatch(/accepted-invalid: [1-9]/);
+    expect(stdout).toContain("rejected:");
   });
 
   it("writes the report to --out", async () => {
@@ -89,13 +96,82 @@ describe("live run", () => {
       const { code, stdout } = await capture(() =>
         main([notes, "--base-url", url, "--max-cases-per-op", "1", "--out", out, "--timeout", "5000"]),
       );
-      expect(code).toBe(0);
+      expect(code).toBe(2);
       expect(stdout).toBe("");
       const text = await readFile(out, "utf8");
       expect(text).toContain("1 of ");
       expect(text).toMatch(/  \d+  \d+ms  /);
+      expect(text).toMatch(/accepted-invalid: [1-9]/);
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("exits 2 for the operations that remain after skip", async () => {
+    hits = 0;
+    const { code, stdout } = await capture(() =>
+      main([notes, "--base-url", url, "--skip", "addNote", "--timeout", "5000"]),
+    );
+    expect(code).toBe(2);
+    expect(stdout).toContain("getNote");
+    expect(stdout).toContain("skip: addNote");
+    expect(stdout).not.toContain("POST /notes/{noteId}");
+    expect(stdout).toContain("crash: 0");
+    expect(stdout).toMatch(/accepted-invalid: [1-9]/);
+    expect(hits).toBeGreaterThan(0);
+  });
+
+  it("keeps only the named operation", async () => {
+    hits = 0;
+    const { code, stdout } = await capture(() =>
+      main([notes, "--base-url", url, "--only", "get /notes/{noteId}", "--timeout", "5000"]),
+    );
+    expect(code).toBe(2);
+    expect(stdout).toContain("GET /notes/{noteId}  getNote");
+    expect(stdout).not.toContain("POST /notes/{noteId}");
+    expect(stdout).toContain("only: get /notes/{noteId}");
+    expect(hits).toBeGreaterThan(0);
+
+    const missed = await capture(() =>
+      main([notes, "--base-url", url, "--only", "nope", "--timeout", "5000"]),
+    );
+    expect(missed.code).toBe(1);
+    expect(missed.stderr).toContain("no operation matched --only");
+  });
+
+  it("exits 0 when the server rejects every case", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("no");
+    });
+    const port = await new Promise<number>((resolve, reject) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve(address && typeof address === "object" ? address.port : 0);
+      });
+      server.on("error", reject);
+    });
+    try {
+      const { code, stdout } = await capture(() =>
+        main([
+          notes,
+          "--base-url",
+          `http://127.0.0.1:${port}`,
+          "--max-cases-per-op",
+          "2",
+          "--timeout",
+          "5000",
+        ]),
+      );
+      expect(code).toBe(0);
+      expect(stdout).toContain("crash: 0");
+      expect(stdout).toContain("accepted-invalid: 0");
+      expect(stdout).toContain(" rejected ");
+      expect(stdout).toMatch(/rejected: [1-9]/);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
     }
   });
 });

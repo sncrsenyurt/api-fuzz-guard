@@ -12,7 +12,9 @@ Flags and loading work. A spec can be a file or an http(s) url, yaml or json. Lo
 
 A dry run prints the cases and sends nothing. Same `--seed` prints the same cases. I use seed 0 when `--seed` is left off. `--max-cases-per-op` keeps that many and drops the rest.
 
-A normal run sends each case. Fields the case does not touch get a normal value: an example, then a default, then an enum, then a plain value for the type. I print the status, the time in ms, and a short excerpt of the response.
+A normal run sends each case. Fields the case does not touch get a normal value: an example, then a default, then an enum, then a plain value for the type. I print the status, the time in ms, a short excerpt of the response, and how I read it. A 5xx is a crash. A 2xx on one of these cases means the server accepted invalid input. A 4xx is the rejection I wanted. Timeouts and connection errors stay in their own bucket, and they are not findings.
+
+`--only` and `--skip` take an operationId or `METHOD /path`. Repeat the flag, or separate names with commas.
 
 ## usage
 
@@ -28,7 +30,9 @@ The bin name is `api-fuzz-guard` once the package is installed. `npm run build` 
 --timeout <ms>          default 10000
 --max-cases-per-op <n>  default 40
 --seed <n>
+--only <op>             operationId or "METHOD /path", repeat or use commas
+--skip <op>             skip operations, same shape as --only
 --out <file>            write the report to a file instead of stdout
 ```
 
-A dry run exits 0. A bad flag, a spec I cannot read, or a document that is not OpenAPI 3 exits 1.
+A dry run exits 0. A bad flag, a spec I cannot read, a document that is not OpenAPI 3, or an `--only` that matches nothing exits 1. A run with a crash or a 2xx on invalid input exits 2.
