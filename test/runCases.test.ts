@@ -32,9 +32,14 @@ describe("live run", () => {
 
   it("does not call the server on a dry run", async () => {
     hits = 0;
-    const { code } = await capture(() => main([notes, "--base-url", url, "--dry-run"]));
+    const { code, stdout } = await capture(() =>
+      main([notes, "--base-url", url, "--dry-run", "--only", "getNote"]),
+    );
     expect(code).toBe(0);
     expect(hits).toBe(0);
+    expect(stdout).toContain("getNote");
+    expect(stdout).toContain("only: getNote");
+    expect(stdout).not.toContain("addNote");
   });
 
   it("sends every case and keeps baseline fields", async () => {

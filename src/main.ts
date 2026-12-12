@@ -7,6 +7,7 @@ import { formatDryRun } from "./fuzzPlan.js";
 import { loadSpec } from "./loadSpec.js";
 import { listOperations } from "./operations.js";
 import { runCases } from "./runCases.js";
+import { selectOperations } from "./selectOperations.js";
 
 const usage = `api-fuzz-guard <spec> --base-url <url> [options]
 
@@ -15,6 +16,8 @@ const usage = `api-fuzz-guard <spec> --base-url <url> [options]
   --timeout <ms>           request timeout, default 10000
   --max-cases-per-op <n>   cap per operation, default 40
   --seed <n>               seed for case generation
+  --only <op>              operationId or "METHOD /path", repeat or use commas
+  --skip <op>              skip operations, same shape as --only
   --out <file>             write the report to a file
   --dry-run                print the cases, send nothing
   -h, --help               show this help
@@ -36,13 +39,15 @@ export async function main(argv: string[]): Promise<number> {
 
   try {
     const doc = await loadSpec(command.spec);
-    const operations = listOperations(doc);
+    const operations = selectOperations(listOperations(doc), command.only, command.skip);
     const info = {
       spec: command.spec,
       baseUrl: command.baseUrl,
       timeoutMs: command.timeoutMs,
       maxCasesPerOp: command.maxCasesPerOp,
       headers: command.headers,
+      only: command.only,
+      skip: command.skip,
       ...(command.seed !== undefined ? { seed: command.seed } : {}),
     };
     let text: string;

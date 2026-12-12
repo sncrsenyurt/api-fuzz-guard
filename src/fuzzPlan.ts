@@ -13,6 +13,8 @@ export interface DryRunInfo {
   maxCasesPerOp: number;
   seed?: number;
   headers: { name: string; value: string }[];
+  only?: string[];
+  skip?: string[];
 }
 
 export function planOperation(operation: Operation): PlannedInput[] {
@@ -33,6 +35,8 @@ export function formatDryRun(operations: Operation[], info: DryRunInfo): string 
     `max cases per op: ${info.maxCasesPerOp}`,
   ];
   if (info.seed !== undefined) lines.push(`seed: ${info.seed}`);
+  if (info.only && info.only.length > 0) lines.push(`only: ${info.only.join(", ")}`);
+  if (info.skip && info.skip.length > 0) lines.push(`skip: ${info.skip.join(", ")}`);
   for (const header of info.headers) {
     lines.push(`header ${header.name}: ${header.value}`);
   }

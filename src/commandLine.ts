@@ -15,6 +15,8 @@ export type Command =
       seed?: number;
       outPath?: string;
       dryRun: boolean;
+      only: string[];
+      skip: string[];
     };
 
 export class CommandError extends Error {
@@ -33,6 +35,8 @@ const VALUE_FLAGS = new Set([
   "--max-cases-per-op",
   "--seed",
   "--out",
+  "--only",
+  "--skip",
 ]);
 const NUMERIC_FLAGS = new Set(["--timeout", "--max-cases-per-op", "--seed"]);
 
@@ -46,6 +50,8 @@ export function parseCommand(argv: string[]): Command {
   let outPath: string | undefined;
   let dryRun = false;
   let help = false;
+  const only: string[] = [];
+  const skip: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
@@ -98,6 +104,10 @@ export function parseCommand(argv: string[]): Command {
       const out = value.trim();
       if (!out) throw new CommandError("--out needs a file path");
       outPath = out;
+    } else if (flag === "--only") {
+      only.push(...splitOps(value, flag));
+    } else if (flag === "--skip") {
+      skip.push(...splitOps(value, flag));
     } else {
       throw new CommandError(`unknown flag: ${flag}`);
     }
@@ -121,9 +131,20 @@ export function parseCommand(argv: string[]): Command {
     timeoutMs,
     maxCasesPerOp,
     dryRun,
+    only,
+    skip,
     ...(seed !== undefined ? { seed } : {}),
     ...(outPath !== undefined ? { outPath } : {}),
   };
+}
+
+function splitOps(value: string, flag: string): string[] {
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) throw new CommandError(`${flag} needs an operation`);
+  return parts;
 }
 
 function isNumericValue(flag: string, token: string): boolean {

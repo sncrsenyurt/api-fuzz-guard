@@ -35,6 +35,8 @@ describe("parseCommand", () => {
       seed: -4,
       outPath: "report.txt",
       dryRun: true,
+      only: [],
+      skip: [],
     });
   });
 
@@ -47,6 +49,8 @@ describe("parseCommand", () => {
       timeoutMs: 10000,
       maxCasesPerOp: 40,
       dryRun: false,
+      only: [],
+      skip: [],
     });
   });
 
@@ -85,6 +89,23 @@ describe("parseCommand", () => {
     expect(command).toMatchObject({ baseUrl: "http://localhost:2", seed: 2 });
   });
 
+  it("collects only and skip, repeated or comma separated", () => {
+    const command = parseCommand([
+      "spec.yaml",
+      "--base-url",
+      "http://localhost",
+      "--only",
+      "getNote, addNote",
+      "--only",
+      "GET /notes/{noteId}",
+      "--skip=health, GET /health",
+    ]);
+    expect(command).toMatchObject({
+      only: ["getNote", "addNote", "GET /notes/{noteId}"],
+      skip: ["health", "GET /health"],
+    });
+  });
+
   it("returns help without a spec", () => {
     expect(parseCommand(["--help"])).toEqual({ help: true });
     expect(parseCommand(["-h"])).toEqual({ help: true });
@@ -112,6 +133,9 @@ describe("parseCommand", () => {
     [["spec.yaml", "--base-url", "http://localhost", "-x"], "unknown flag: -x"],
     [["spec.yaml", "--base-url", "http://localhost", "--out"], "--out needs a value"],
     [["spec.yaml", "--base-url", "http://localhost", "--out", "   "], "--out needs a file path"],
+    [["spec.yaml", "--base-url", "http://localhost", "--only"], "--only needs a value"],
+    [["spec.yaml", "--base-url", "http://localhost", "--only", " , "], "--only needs an operation"],
+    [["spec.yaml", "--base-url", "http://localhost", "--skip", ""], "--skip needs an operation"],
   ];
 
   it.each(bad)("%j", (argv, message) => {

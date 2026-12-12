@@ -11,6 +11,8 @@ export interface RunInfo {
   maxCasesPerOp: number;
   seed?: number;
   headers: Header[];
+  only?: string[];
+  skip?: string[];
 }
 
 export interface CaseResult {
@@ -105,6 +107,8 @@ function heading(info: RunInfo): string[] {
     `max cases per op: ${info.maxCasesPerOp}`,
   ];
   if (info.seed !== undefined) lines.push(`seed: ${info.seed}`);
+  if (info.only && info.only.length > 0) lines.push(`only: ${info.only.join(", ")}`);
+  if (info.skip && info.skip.length > 0) lines.push(`skip: ${info.skip.join(", ")}`);
   for (const header of info.headers) lines.push(`header ${header.name}: ${header.value}`);
   return lines;
 }

@@ -141,6 +141,8 @@ describe("dry run", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("api-fuzz-guard <spec> --base-url <url>");
     expect(stdout).toContain("--dry-run");
+    expect(stdout).toContain("--only");
+    expect(stdout).toContain("--skip");
   });
 
   it("plans mixed schemas, arrays, and required fields", () => {
