@@ -14,6 +14,8 @@ export type Command =
       maxCasesPerOp: number;
       seed?: number;
       outPath?: string;
+      jsonPath?: string;
+      htmlPath?: string;
       dryRun: boolean;
       only: string[];
       skip: string[];
@@ -35,6 +37,8 @@ const VALUE_FLAGS = new Set([
   "--max-cases-per-op",
   "--seed",
   "--out",
+  "--json",
+  "--html",
   "--only",
   "--skip",
 ]);
@@ -48,6 +52,8 @@ export function parseCommand(argv: string[]): Command {
   let maxCasesPerOp = DEFAULT_MAX_CASES;
   let seed: number | undefined;
   let outPath: string | undefined;
+  let jsonPath: string | undefined;
+  let htmlPath: string | undefined;
   let dryRun = false;
   let help = false;
   const only: string[] = [];
@@ -104,6 +110,14 @@ export function parseCommand(argv: string[]): Command {
       const out = value.trim();
       if (!out) throw new CommandError("--out needs a file path");
       outPath = out;
+    } else if (flag === "--json") {
+      const json = value.trim();
+      if (!json) throw new CommandError("--json needs a file path");
+      jsonPath = json;
+    } else if (flag === "--html") {
+      const html = value.trim();
+      if (!html) throw new CommandError("--html needs a file path");
+      htmlPath = html;
     } else if (flag === "--only") {
       only.push(...splitOps(value, flag));
     } else if (flag === "--skip") {
@@ -135,6 +149,8 @@ export function parseCommand(argv: string[]): Command {
     skip,
     ...(seed !== undefined ? { seed } : {}),
     ...(outPath !== undefined ? { outPath } : {}),
+    ...(jsonPath !== undefined ? { jsonPath } : {}),
+    ...(htmlPath !== undefined ? { htmlPath } : {}),
   };
 }
 

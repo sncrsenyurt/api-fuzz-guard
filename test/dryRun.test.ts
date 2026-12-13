@@ -139,6 +139,15 @@ describe("dry run", () => {
     expect(missing.stderr).toContain("spec not found:");
   });
 
+  it("refuses report files on a dry run", async () => {
+    const { code, stderr, stdout } = await capture(() =>
+      main([shopJson, "--base-url", "http://127.0.0.1:9", "--dry-run", "--json", "out.json", "--html", "out.html"]),
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain("drop --dry-run");
+    expect(stdout).toBe("");
+  });
+
   it("prints help and exits 0", async () => {
     const { code, stdout } = await capture(() => main(["--help"]));
     expect(code).toBe(0);
@@ -146,6 +155,8 @@ describe("dry run", () => {
     expect(stdout).toContain("--dry-run");
     expect(stdout).toContain("--only");
     expect(stdout).toContain("--skip");
+    expect(stdout).toContain("--json");
+    expect(stdout).toContain("--html");
   });
 
   it("plans mixed schemas, arrays, and required fields", () => {

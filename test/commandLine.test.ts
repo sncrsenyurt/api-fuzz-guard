@@ -89,6 +89,18 @@ describe("parseCommand", () => {
     expect(command).toMatchObject({ baseUrl: "http://localhost:2", seed: 2 });
   });
 
+  it("reads json and html paths", () => {
+    const command = parseCommand([
+      "spec.yaml",
+      "--base-url",
+      "http://localhost",
+      "--json",
+      "out.json",
+      "--html=report.html",
+    ]);
+    expect(command).toMatchObject({ jsonPath: "out.json", htmlPath: "report.html" });
+  });
+
   it("collects only and skip, repeated or comma separated", () => {
     const command = parseCommand([
       "spec.yaml",
@@ -136,6 +148,9 @@ describe("parseCommand", () => {
     [["spec.yaml", "--base-url", "http://localhost", "--only"], "--only needs a value"],
     [["spec.yaml", "--base-url", "http://localhost", "--only", " , "], "--only needs an operation"],
     [["spec.yaml", "--base-url", "http://localhost", "--skip", ""], "--skip needs an operation"],
+    [["spec.yaml", "--base-url", "http://localhost", "--json"], "--json needs a value"],
+    [["spec.yaml", "--base-url", "http://localhost", "--json", "  "], "--json needs a file path"],
+    [["spec.yaml", "--base-url", "http://localhost", "--html", ""], "--html needs a file path"],
   ];
 
   it.each(bad)("%j", (argv, message) => {

@@ -16,6 +16,8 @@ A normal run sends each case. Fields the case does not touch get a normal value:
 
 `--only` and `--skip` take an operationId or `METHOD /path`. Repeat the flag, or separate names with commas.
 
+The console ends with a findings table, one block per operation. `--json` writes the whole run as json. `--html` writes one html file with the css inlined. I escape text that came from the spec before it goes in that file.
+
 ## usage
 
 ```bash
@@ -32,7 +34,9 @@ The bin name is `api-fuzz-guard` once the package is installed. `npm run build` 
 --seed <n>
 --only <op>             operationId or "METHOD /path", repeat or use commas
 --skip <op>             skip operations, same shape as --only
---out <file>            write the report to a file instead of stdout
+--out <file>            write the console report to a file instead of stdout
+--json <file>           write a json record of the run
+--html <file>           write a self-contained html report
 ```
 
 A dry run exits 0. A bad flag, a spec I cannot read, a document that is not OpenAPI 3, or an `--only` that matches nothing exits 1. A run with a crash or a 2xx on invalid input exits 2.

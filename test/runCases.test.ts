@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,6 +137,74 @@ describe("live run", () => {
     );
     expect(missed.code).toBe(1);
     expect(missed.stderr).toContain("no operation matched --only");
+  });
+
+  it("writes json and html and keeps the exit code", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "api-fuzz-report-"));
+    const spec = path.join(dir, "hostile.yaml");
+    const jsonPath = path.join(dir, "run.json");
+    const htmlPath = path.join(dir, "run.html");
+    const operationId = "get</h2><script>alert(1)</script>";
+    await writeFile(
+      spec,
+      `openapi: "3.0.3"
+info:
+  title: hostile
+  version: "1"
+paths:
+  /notes/{noteId}:
+    get:
+      operationId: "${operationId}"
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: hello
+      responses:
+        "200":
+          description: ok
+`,
+    );
+    try {
+      const { code, stdout } = await capture(() =>
+        main([
+          spec,
+          "--base-url",
+          url,
+          "--json",
+          jsonPath,
+          "--html",
+          htmlPath,
+          "--max-cases-per-op",
+          "2",
+          "--timeout",
+          "5000",
+        ]),
+      );
+      expect(code).toBe(2);
+      expect(stdout).toContain("findings");
+      expect(stdout).toContain(operationId);
+
+      const parsed = JSON.parse(await readFile(jsonPath, "utf8")) as {
+        findings: number;
+        operations: { operationId: string; path: string }[];
+      };
+      expect(parsed.findings).toBeGreaterThan(0);
+      expect(parsed.operations[0]?.operationId).toBe(operationId);
+      expect(parsed.operations[0]?.path).toBe("/notes/{noteId}");
+
+      const html = await readFile(htmlPath, "utf8");
+      expect(html).toContain("<style>");
+      expect(html).toContain("&lt;script&gt;");
+      expect(html).toContain("&lt;/h2&gt;");
+      expect(html).not.toContain("<script");
+      expect(html).not.toContain("</h2><script");
+      expect(html).not.toMatch(/<(script|img|link|iframe)\b/i);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("exits 0 when the server rejects every case", async () => {

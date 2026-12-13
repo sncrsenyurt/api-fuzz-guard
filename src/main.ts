@@ -6,6 +6,7 @@ import { parseCommand } from "./commandLine.js";
 import { formatDryRun } from "./fuzzPlan.js";
 import { loadSpec } from "./loadSpec.js";
 import { listOperations } from "./operations.js";
+import { renderHtml, renderJson } from "./report.js";
 import { runCases } from "./runCases.js";
 import { selectOperations } from "./selectOperations.js";
 
@@ -18,7 +19,9 @@ const usage = `api-fuzz-guard <spec> --base-url <url> [options]
   --seed <n>               seed for case generation
   --only <op>              operationId or "METHOD /path", repeat or use commas
   --skip <op>              skip operations, same shape as --only
-  --out <file>             write the report to a file
+  --out <file>             write the console report to a file
+  --json <file>            write a json record of the run
+  --html <file>            write a self-contained html report
   --dry-run                print the cases, send nothing
   -h, --help               show this help
 `;
@@ -35,6 +38,11 @@ export async function main(argv: string[]): Promise<number> {
   if (command.help) {
     process.stdout.write(usage);
     return 0;
+  }
+
+  if (command.dryRun && (command.jsonPath || command.htmlPath)) {
+    process.stderr.write("drop --dry-run to write --json or --html\n");
+    return 1;
   }
 
   try {
@@ -63,6 +71,18 @@ export async function main(argv: string[]): Promise<number> {
         const report = await runCases(context, operations, info);
         text = report.text;
         findings = report.findings;
+        const record = {
+          spec: command.spec,
+          baseUrl: command.baseUrl,
+          timeoutMs: command.timeoutMs,
+          maxCasesPerOp: command.maxCasesPerOp,
+          findings: report.findings,
+          counts: report.counts,
+          cases: report.cases,
+          ...(command.seed !== undefined ? { seed: command.seed } : {}),
+        };
+        if (command.jsonPath) await writeFile(command.jsonPath, renderJson(record));
+        if (command.htmlPath) await writeFile(command.htmlPath, renderHtml(record));
       } finally {
         await context.dispose();
       }

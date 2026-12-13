@@ -4,6 +4,7 @@ import { classifyStatus, type Outcome } from "./classify.js";
 import type { Header } from "./commandLine.js";
 import type { Operation } from "./operations.js";
 import { prepareRequest } from "./prepareRequest.js";
+import { formatFindingsTable, type ReportedCase } from "./report.js";
 
 export interface RunInfo {
   spec: string;
@@ -28,6 +29,8 @@ const EXCERPT = 100;
 export interface RunReport {
   text: string;
   findings: number;
+  counts: Record<Outcome, number>;
+  cases: ReportedCase[];
 }
 
 export async function runCases(
@@ -45,9 +48,11 @@ export async function runCases(
     other: 0,
   };
 
+  const cases: ReportedCase[] = [];
+
   if (operations.length === 0) {
     lines.push("no operations");
-    return { text: `${lines.join("\n")}\n`, findings: 0 };
+    return { text: `${lines.join("\n")}\n`, findings: 0, counts, cases };
   }
 
   for (let index = 0; index < operations.length; index++) {
@@ -70,11 +75,25 @@ export async function runCases(
     }
     for (const fuzz of built.cases) {
       const result = await sendCase(context, operation, fuzz, info);
-      counts[classifyStatus(result.status)] += 1;
+      const outcome = classifyStatus(result.status);
+      counts[outcome] += 1;
+      cases.push({
+        method: operation.method.toUpperCase(),
+        path: operation.path,
+        target: fuzz.target,
+        kind: fuzz.kind,
+        status: result.status,
+        ms: result.ms,
+        outcome,
+        excerpt: result.excerpt,
+        ...(operation.operationId ? { operationId: operation.operationId } : {}),
+      });
       lines.push(`  ${formatResult(result)}`);
     }
   }
 
+  lines.push("");
+  lines.push(formatFindingsTable(cases));
   lines.push("");
   lines.push(`crash: ${counts.crash}`);
   lines.push(`accepted-invalid: ${counts["accepted-invalid"]}`);
@@ -85,6 +104,8 @@ export async function runCases(
   return {
     text: `${lines.join("\n")}\n`,
     findings: counts.crash + counts["accepted-invalid"],
+    counts,
+    cases,
   };
 }
 
