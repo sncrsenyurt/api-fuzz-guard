@@ -79,6 +79,7 @@ export async function main(argv: string[]): Promise<number> {
           findings: report.findings,
           counts: report.counts,
           cases: report.cases,
+          operations: report.operations,
           ...(command.seed !== undefined ? { seed: command.seed } : {}),
         };
         if (command.jsonPath) await writeFile(command.jsonPath, renderJson(record));

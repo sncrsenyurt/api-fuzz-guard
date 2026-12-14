@@ -16,7 +16,7 @@ A normal run sends each case. Fields the case does not touch get a normal value:
 
 `--only` and `--skip` take an operationId or `METHOD /path`. Repeat the flag, or separate names with commas.
 
-The console ends with a findings table, one block per operation. `--json` writes the whole run as json. `--html` writes one html file with the css inlined. I escape text that came from the spec before it goes in that file.
+The console ends with a findings table, one block per operation, then the constraints each operation actually hit (minLength, maxLength, minimum, maximum, enum, required, format, type) and the operations that came back clean. Every finding has a curl line. `--json` and `--html` carry the same notes. The html file keeps its css inline, and I escape text that came from the spec.
 
 ## usage
 

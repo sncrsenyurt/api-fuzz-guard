@@ -87,6 +87,11 @@ describe("live run", () => {
     expect(stdout).toMatch(/crash: [1-9]/);
     expect(stdout).toMatch(/accepted-invalid: [1-9]/);
     expect(stdout).toContain("rejected:");
+    expect(stdout).toContain("curl -sS -X ");
+    expect(stdout).toContain("coverage");
+    expect(stdout).toContain("required, type");
+    expect(stdout).toContain("minimum, maximum, required, type");
+    expect(stdout).toMatch(/no findings\nnone/);
   });
 
   it("writes the report to --out", async () => {
@@ -178,7 +183,7 @@ paths:
           "--html",
           htmlPath,
           "--max-cases-per-op",
-          "2",
+          "10",
           "--timeout",
           "5000",
         ]),
@@ -189,14 +194,20 @@ paths:
 
       const parsed = JSON.parse(await readFile(jsonPath, "utf8")) as {
         findings: number;
-        operations: { operationId: string; path: string }[];
+        operations: { operationId: string; path: string; constraints: string[]; cases: { curl?: string }[] }[];
       };
       expect(parsed.findings).toBeGreaterThan(0);
       expect(parsed.operations[0]?.operationId).toBe(operationId);
       expect(parsed.operations[0]?.path).toBe("/notes/{noteId}");
+      expect(parsed.operations[0]?.constraints).toEqual(expect.arrayContaining(["required", "type"]));
+      const curls = parsed.operations.flatMap((operation) => operation.cases.map((item) => item.curl));
+      expect(curls.some((line) => typeof line === "string" && line.startsWith("curl -sS"))).toBe(true);
 
       const html = await readFile(htmlPath, "utf8");
       expect(html).toContain("<style>");
+      expect(html).toContain("coverage");
+      expect(html).toContain("no findings");
+      expect(html).toContain("curl -sS");
       expect(html).toContain("&lt;script&gt;");
       expect(html).toContain("&lt;/h2&gt;");
       expect(html).not.toContain("<script");
@@ -234,6 +245,9 @@ paths:
       expect(code).toBe(0);
       expect(stdout).toContain("crash: 0");
       expect(stdout).toContain("accepted-invalid: 0");
+      const quiet = stdout.split("no findings")[1] ?? "";
+      expect(quiet).toContain("GET /notes/{noteId}  getNote");
+      expect(quiet).toContain("POST /notes/{noteId}  addNote");
       expect(stdout).toContain(" rejected ");
       expect(stdout).toMatch(/rejected: [1-9]/);
     } finally {

@@ -1,10 +1,18 @@
 import type { APIRequestContext } from "playwright";
 import { buildCases, formatCase, type FuzzCase } from "./buildCases.js";
-import { classifyStatus, type Outcome } from "./classify.js";
+import { classifyStatus, isFinding, type Outcome } from "./classify.js";
 import type { Header } from "./commandLine.js";
+import { exercisedConstraints } from "./coverage.js";
+import { toCurl } from "./curl.js";
 import type { Operation } from "./operations.js";
 import { prepareRequest } from "./prepareRequest.js";
-import { formatFindingsTable, type ReportedCase } from "./report.js";
+import {
+  formatCoverage,
+  formatFindingsTable,
+  formatNoFindings,
+  type OperationNote,
+  type ReportedCase,
+} from "./report.js";
 
 export interface RunInfo {
   spec: string;
@@ -31,6 +39,7 @@ export interface RunReport {
   findings: number;
   counts: Record<Outcome, number>;
   cases: ReportedCase[];
+  operations: OperationNote[];
 }
 
 export async function runCases(
@@ -52,7 +61,7 @@ export async function runCases(
 
   if (operations.length === 0) {
     lines.push("no operations");
-    return { text: `${lines.join("\n")}\n`, findings: 0, counts, cases };
+    return { text: `${lines.join("\n")}\n`, findings: 0, counts, cases, operations: [] };
   }
 
   for (let index = 0; index < operations.length; index++) {
@@ -77,6 +86,9 @@ export async function runCases(
       const result = await sendCase(context, operation, fuzz, info);
       const outcome = classifyStatus(result.status);
       counts[outcome] += 1;
+      const curl = isFinding(outcome)
+        ? toCurl(info.baseUrl, prepareRequest(operation, fuzz, info.headers))
+        : undefined;
       cases.push({
         method: operation.method.toUpperCase(),
         path: operation.path,
@@ -87,13 +99,19 @@ export async function runCases(
         outcome,
         excerpt: result.excerpt,
         ...(operation.operationId ? { operationId: operation.operationId } : {}),
+        ...(curl ? { curl } : {}),
       });
       lines.push(`  ${formatResult(result)}`);
     }
   }
 
+  const summaries = summarize(operations, cases);
   lines.push("");
   lines.push(formatFindingsTable(cases));
+  lines.push("");
+  lines.push(formatCoverage(summaries));
+  lines.push("");
+  lines.push(formatNoFindings(summaries, cases));
   lines.push("");
   lines.push(`crash: ${counts.crash}`);
   lines.push(`accepted-invalid: ${counts["accepted-invalid"]}`);
@@ -106,7 +124,28 @@ export async function runCases(
     findings: counts.crash + counts["accepted-invalid"],
     counts,
     cases,
+    operations: summaries,
   };
+}
+
+function summarize(operations: Operation[], cases: ReportedCase[]): OperationNote[] {
+  const notes: OperationNote[] = [];
+  for (const operation of operations) {
+    const method = operation.method.toUpperCase();
+    const mine = cases.filter(
+      (item) =>
+        item.method === method &&
+        item.path === operation.path &&
+        (item.operationId ?? "") === (operation.operationId ?? ""),
+    );
+    notes.push({
+      method,
+      path: operation.path,
+      ...(operation.operationId ? { operationId: operation.operationId } : {}),
+      constraints: exercisedConstraints(operation, mine),
+    });
+  }
+  return notes;
 }
 
 export function formatResult(result: CaseResult): string {

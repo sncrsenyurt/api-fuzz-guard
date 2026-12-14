@@ -11,6 +11,14 @@ export interface ReportedCase {
   ms: number;
   outcome: Outcome;
   excerpt: string;
+  curl?: string;
+}
+
+export interface OperationNote {
+  method: string;
+  path: string;
+  operationId?: string;
+  constraints: string[];
 }
 
 export interface ReportInput {
@@ -22,6 +30,7 @@ export interface ReportInput {
   findings: number;
   counts: Record<Outcome, number>;
   cases: ReportedCase[];
+  operations?: OperationNote[];
 }
 
 export function escapeHtml(value: string): string {
@@ -52,11 +61,37 @@ export function formatFindingsTable(cases: ReportedCase[]): string {
     lines.push(
       `  ${pad(item.target, 18)}${pad(item.kind, 18)}${pad(String(item.status), 8)}${pad(`${item.ms}ms`, 8)}${item.outcome}`,
     );
+    if (item.curl) lines.push(`    ${item.curl}`);
   }
   return lines.join("\n");
 }
 
+export function formatCoverage(operations: OperationNote[]): string {
+  const lines = ["coverage"];
+  if (operations.length === 0) {
+    lines.push("none");
+    return lines.join("\n");
+  }
+  for (const operation of operations) {
+    lines.push(noteTitle(operation));
+    lines.push(`  ${operation.constraints.length > 0 ? operation.constraints.join(", ") : "none"}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatNoFindings(operations: OperationNote[], cases: ReportedCase[]): string {
+  const quiet = operations.filter((operation) => !hasFinding(operation, cases));
+  const lines = ["no findings"];
+  if (quiet.length === 0) {
+    lines.push("none");
+    return lines.join("\n");
+  }
+  for (const operation of quiet) lines.push(noteTitle(operation));
+  return lines.join("\n");
+}
+
 export function renderJson(input: ReportInput): string {
+  const notes = operationNotes(input);
   const body: Record<string, unknown> = {
     spec: input.spec,
     baseUrl: input.baseUrl,
@@ -64,18 +99,25 @@ export function renderJson(input: ReportInput): string {
     maxCasesPerOp: input.maxCasesPerOp,
     findings: input.findings,
     counts: input.counts,
-    operations: groupCases(input.cases).map((group) => ({
-      method: group.method,
-      path: group.path,
-      ...(group.operationId ? { operationId: group.operationId } : {}),
-      cases: group.cases.map((item) => ({
+    operations: notes.map((operation) => ({
+      method: operation.method,
+      path: operation.path,
+      ...(operation.operationId ? { operationId: operation.operationId } : {}),
+      constraints: operation.constraints,
+      cases: casesFor(operation, input.cases).map((item) => ({
         target: item.target,
         kind: item.kind,
         status: item.status,
         ms: item.ms,
         outcome: item.outcome,
         excerpt: item.excerpt,
+        ...(item.curl ? { curl: item.curl } : {}),
       })),
+    })),
+    noFindings: notes.filter((operation) => !hasFinding(operation, input.cases)).map((operation) => ({
+      method: operation.method,
+      path: operation.path,
+      ...(operation.operationId ? { operationId: operation.operationId } : {}),
     })),
   };
   if (input.seed !== undefined) body.seed = input.seed;
@@ -91,11 +133,27 @@ export function renderHtml(input: ReportInput): string {
     const rows = group.cases
       .map((item) => {
         const mark = rowClass(item.outcome);
-        return `<tr${mark ? ` class="${mark}"` : ""}><td>${escapeHtml(item.target)}</td><td>${escapeHtml(item.kind)}</td><td>${item.status}</td><td>${item.ms}</td><td>${escapeHtml(item.outcome)}</td><td>${escapeHtml(item.excerpt)}</td></tr>`;
+        const curl =
+          item.curl && isFinding(item.outcome)
+            ? `<tr class="curl"><td colspan="6">${escapeHtml(item.curl)}</td></tr>`
+            : "";
+        return `<tr${mark ? ` class="${mark}"` : ""}><td>${escapeHtml(item.target)}</td><td>${escapeHtml(item.kind)}</td><td>${item.status}</td><td>${item.ms}</td><td>${escapeHtml(item.outcome)}</td><td>${escapeHtml(item.excerpt)}</td></tr>${curl}`;
       })
       .join("");
     return `<h2>${escapeHtml(heading)}</h2><table><thead><tr><th>target</th><th>kind</th><th>status</th><th>ms</th><th>outcome</th><th>excerpt</th></tr></thead><tbody>${rows}</tbody></table>`;
   });
+  const notes = operationNotes(input);
+  const coverage = notes
+    .map((operation) => {
+      const label = operation.constraints.length > 0 ? operation.constraints.join(", ") : "none";
+      return `<li>${escapeHtml(noteTitle(operation))}: ${escapeHtml(label)}</li>`;
+    })
+    .join("");
+  const quiet = notes.filter((operation) => !hasFinding(operation, input.cases));
+  const quietList =
+    quiet.length === 0
+      ? "<p>none</p>"
+      : `<ul>${quiet.map((operation) => `<li>${escapeHtml(noteTitle(operation))}</li>`).join("")}</ul>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -113,6 +171,7 @@ export function renderHtml(input: ReportInput): string {
   .crash { color: #8a1c1c; }
   .accepted { color: #8a4b08; }
   .transport { color: #6b3fa0; }
+  .curl td { color: #333; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -121,6 +180,10 @@ export function renderHtml(input: ReportInput): string {
 <p>base url: ${escapeHtml(input.baseUrl)}</p>
 <p>findings: ${input.findings}</p>
 <p>crash: ${input.counts.crash} accepted-invalid: ${input.counts["accepted-invalid"]} rejected: ${input.counts.rejected} transport: ${input.counts.transport}</p>
+<h2>coverage</h2>
+<ul>${coverage}</ul>
+<h2>no findings</h2>
+${quietList}
 ${sections.join("\n")}
 </body>
 </html>
@@ -154,7 +217,37 @@ function groupCases(cases: ReportedCase[]): {
 }
 
 function operationTitle(item: ReportedCase): string {
+  return noteTitle(item);
+}
+
+function noteTitle(item: { method: string; path: string; operationId?: string }): string {
   return item.operationId ? `${item.method} ${item.path}  ${item.operationId}` : `${item.method} ${item.path}`;
+}
+
+function operationNotes(input: ReportInput): OperationNote[] {
+  if (input.operations) return input.operations;
+  return groupCases(input.cases).map((group) => ({
+    method: group.method,
+    path: group.path,
+    ...(group.operationId ? { operationId: group.operationId } : {}),
+    constraints: [],
+  }));
+}
+
+function casesFor(operation: OperationNote, cases: ReportedCase[]): ReportedCase[] {
+  return cases.filter((item) => sameOperation(operation, item));
+}
+
+function hasFinding(operation: OperationNote, cases: ReportedCase[]): boolean {
+  return cases.some((item) => sameOperation(operation, item) && isFinding(item.outcome));
+}
+
+function sameOperation(operation: OperationNote, item: ReportedCase): boolean {
+  return (
+    operation.method === item.method &&
+    operation.path === item.path &&
+    (operation.operationId ?? "") === (item.operationId ?? "")
+  );
 }
 
 function pad(value: string, width: number): string {
