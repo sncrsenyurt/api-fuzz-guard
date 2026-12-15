@@ -1,0 +1,71 @@
+openapi: "3.0.3"
+info:
+  title: Counter
+  version: "1"
+paths:
+  /orders:
+    post:
+      operationId: placeOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Item"
+      responses:
+        "201":
+          description: stored
+        "500":
+          description: blew up
+  /widgets:
+    post:
+      operationId: saveWidget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Item"
+      responses:
+        "200":
+          description: stored
+  /tickets:
+    post:
+      operationId: fileTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Item"
+      responses:
+        "201":
+          description: stored
+        "400":
+          description: rejected
+components:
+  schemas:
+    Item:
+      type: object
+      additionalProperties: false
+      required:
+        - sku
+        - qty
+      properties:
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 16
+          example: mug
+        qty:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 1
+        size:
+          type: string
+          enum:
+            - s
+            - m
+            - l
+          example: m
