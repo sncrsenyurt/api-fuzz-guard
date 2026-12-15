@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npm run build
+      - run: npm test
+      - name: start demo
+        run: |
+          npm run demo &
+          for _ in $(seq 1 50); do
+            if curl -sf http://127.0.0.1:3000/health >/dev/null; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "demo did not start"
+          exit 1
+        env:
+          PORT: "3000"
+      - name: fuzz demo
+        run: |
+          set +e
+          node dist/main.js demo/openapi.yaml --base-url http://127.0.0.1:3000 --json report.json --html report.html --seed 1
+          code=$?
+          if [ "$code" -ne 2 ]; then
+            echo "expected exit 2, got $code"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-report
+          path: |
+            report.json
+            report.html
+          if-no-files-found: warn
